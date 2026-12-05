@@ -45,6 +45,20 @@ fn err_fn(e: cpal::StreamError) {
     eprintln!("\naudio stream error: {e}");
 }
 
+/// Set when an output stream dies (speaker unplugged, device switched away). The receiver
+/// reopens its output on the current device when it sees this.
+pub static OUTPUT_LOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn out_err_fn(e: cpal::StreamError) {
+    eprintln!("\naudio output error: {e}");
+    OUTPUT_LOST.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Name of the system's current default output (what the macOS Sound menu has picked).
+pub fn default_output_name() -> Option<String> {
+    cpal::default_host().default_output_device()?.name().ok()
+}
+
 pub fn build_input(
     device: &Device,
     config: &StreamConfig,
@@ -109,7 +123,7 @@ pub fn build_output(
                     *o = T::from_sample(i);
                 }
             },
-            err_fn,
+            out_err_fn,
             None,
         )
     }

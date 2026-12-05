@@ -83,6 +83,7 @@ pub fn run(o: Options, sh: Arc<Shared>) -> Result<()> {
     let mut buf = [0u8; 2048];
     let mut last_tick = Instant::now();
     let mut last_report = Instant::now();
+    let mut last_device_check = Instant::now();
     while !sh.stopped() {
         match sock.recv_from(&mut buf) {
             Ok((n, src)) => {
@@ -148,6 +149,24 @@ pub fn run(o: Options, sh: Arc<Shared>) -> Result<()> {
                     s.phase = Phase::Searching;
                     s.peer_name.clear();
                 });
+            }
+            // Follow the speaker: if the output died, or (with no device pinned in settings) the Mac
+            // switched its default output, e.g. from a cable to the built-in speakers, drop the
+            // session so the next packet reopens it on the right device.
+            if !o.null_output && session.is_some() {
+                let lost = audio::OUTPUT_LOST.swap(false, Relaxed);
+                let mut moved = None;
+                if o.device.is_none() && last_device_check.elapsed() >= Duration::from_secs(1) {
+                    last_device_check = Instant::now();
+                    moved = audio::default_output_name().filter(|n| session.as_ref().is_some_and(|s| &s.device_name != n));
+                }
+                if lost || moved.is_some() {
+                    sh.event(match moved {
+                        Some(n) => format!("Output switched to {n}"),
+                        None => "Audio output went away, reopening".into(),
+                    });
+                    session = None;
+                }
             }
             if let Some(s) = &mut session {
                 let r = s.report();
