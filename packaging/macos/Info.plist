@@ -13,6 +13,8 @@
     <key>LSMinimumSystemVersion</key><string>11.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
     <key>NSHighResolutionCapable</key><true/>
+    <!-- No App Nap: lagless often sits behind a fullscreen game and must keep real-time timing. -->
+    <key>NSAppSleepDisabled</key><true/>
     <!-- macOS 15+ asks before an app talks to devices on your network. -->
     <key>NSLocalNetworkUsageDescription</key><string>Lagless streams audio between your computers over your local network.</string>
     <key>NSMicrophoneUsageDescription</key><string>Lagless can send audio from an input device when you choose one as the source.</string>

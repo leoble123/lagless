@@ -15,8 +15,6 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-#[path = "gui_perf.rs"]
-mod perf_ui;
 
 // ------------------------------------------------------------------ palette
 
@@ -102,22 +100,6 @@ pub struct Settings {
     pub aware_pc: bool,
     /// Also post a macOS notification.
     pub aware_notify: bool,
-    /// PC: FPS/GPU/CPU stats (perf.rs), shown here and sent to the Mac.
-    pub perf_stats: bool,
-    /// PC: small click-through counter over the game, and which corner (0 TL, 1 TR, 2 BL, 3 BR).
-    pub perf_osd: bool,
-    pub perf_osd_corner: u8,
-    /// Mac: show the PC's game stats.
-    pub perf_show: bool,
-    /// How calm the FPS number is: 0 responsive, 1 balanced, 2 smooth.
-    pub perf_smoothing: u8,
-    /// On-screen display look: style (0 full, 1 compact, 2 FPS only), size (0-2), background
-    /// and text opacity, color-coded FPS.
-    pub perf_osd_style: u8,
-    pub perf_osd_size: u8,
-    pub perf_osd_bg: f32,
-    pub perf_osd_text: f32,
-    pub perf_osd_color: bool,
     /// Volume slider position, 0..1 (see `Volume::slider_to_gain`).
     pub volume: f32,
     pub auto_update: bool,
@@ -154,16 +136,6 @@ impl Default for Settings {
             aware_hear: true,
             aware_pc: true,
             aware_notify: true,
-            perf_stats: true,
-            perf_osd: false,
-            perf_osd_corner: 0,
-            perf_show: true,
-            perf_smoothing: 1,
-            perf_osd_style: 0,
-            perf_osd_size: 1,
-            perf_osd_bg: 0.8,
-            perf_osd_text: 1.0,
-            perf_osd_color: true,
             volume: 1.0,
             auto_update: true,
         }
@@ -423,8 +395,6 @@ pub struct App {
     alert: Option<(String, f64)>,
     fonts_warm: bool,
     details_open: bool,
-    perf: Option<crate::perf::Monitor>,
-    perf_view: perf_ui::PerfView,
     /// Last time the stream had audible sound in it (to point out a silent stream).
     last_sound: f64,
 }
@@ -445,10 +415,6 @@ impl App {
         let wake = cc.egui_ctx.clone();
         let control = Control::start(settings_path().and_then(|p| p.parent().map(|d| d.to_path_buf())), move || wake.request_repaint());
         let listener = start_listener(&settings, &cc.egui_ctx);
-        let perf = (settings.mode == Mode::Send && settings.perf_stats).then(|| {
-            let wake = cc.egui_ctx.clone();
-            crate::perf::Monitor::start(move || wake.request_repaint())
-        });
         App {
             control,
             paused: false,
@@ -456,8 +422,6 @@ impl App {
             alert: None,
             fonts_warm: false,
             details_open: false,
-            perf,
-            perf_view: Default::default(),
             last_sound: 0.0,
             draft: settings.clone(),
             updater: Updater::start(settings.auto_update),
@@ -484,7 +448,6 @@ impl App {
         self.engine = Engine::start(&self.settings, ctx.clone());
         self.restart_mic(ctx);
         self.restart_listener(ctx);
-        self.restart_perf(ctx);
     }
 
     fn restart_listener(&mut self, ctx: &egui::Context) {
@@ -624,7 +587,6 @@ impl eframe::App for App {
     /// API wakes it), so other apps' commands apply even if nobody is looking at the window.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.pump_alerts(ctx);
-        self.pump_perf(ctx);
         let Some(control) = self.control.clone() else { return };
         for cmd in control.take_commands() {
             self.apply_command(cmd, ctx);
@@ -718,7 +680,6 @@ impl App {
                 ui.add_space(12.0);
                 self.volume_card(ui);
                 ui.add_space(22.0);
-                self.perf_card(ui, ctx);
                 group(ui, "", "", |ui| {
                     self.mic_rows(ui, ctx);
                     if self.settings.mode == Mode::Receive {
@@ -1319,7 +1280,6 @@ impl App {
                 }
             }
         }
-        App::perf_settings(d, ui, &self.perf_view);
         group(ui, "Updates", "", |ui| {
             row(ui, Some((Glyph::Download, GRAY)), "Update automatically", TEXT, None, Trail::Switch(&mut d.auto_update));
             let st = self.updater.state();
@@ -1466,15 +1426,6 @@ fn group<R>(ui: &mut Ui, header: &str, footer: &str, add: impl FnOnce(&mut Ui) -
 fn needs_restart(a: &Settings, b: &Settings) -> bool {
     let display_only = |s: &Settings| {
         let mut s = s.clone();
-        s.perf_osd = false;
-        s.perf_osd_corner = 0;
-        s.perf_osd_style = 0;
-        s.perf_osd_size = 0;
-        s.perf_osd_bg = 0.0;
-        s.perf_osd_text = 0.0;
-        s.perf_osd_color = false;
-        s.perf_smoothing = 0;
-        s.perf_show = false;
         s.volume = 0.0;
         serde_json::to_string(&s).unwrap_or_default()
     };
@@ -1979,7 +1930,6 @@ enum Glyph {
     Info,
     Waves,
     Sliders,
-    Gauge,
 }
 
 fn device_glyph(name: &str) -> Glyph {
@@ -2088,11 +2038,6 @@ fn glyph(p: &egui::Painter, c: Pos2, g: Glyph, col: Color32, s: f32) {
                 p.line_segment([v(x, -h / 2.0), v(x, h / 2.0)], Stroke::new(1.9 * s, col));
             }
         }
-        Glyph::Gauge => {
-            p.add(arc(v(0.0, 3.0), 7.5, PI, 2.0 * PI));
-            p.line_segment([v(0.0, 3.0), v(4.2, -2.6)], Stroke::new(1.9 * s, col));
-            p.circle_filled(v(0.0, 3.0), 1.8 * s, col);
-        }
         Glyph::Sliders => {
             for (k, knob) in [0.3f32, 0.7, 0.45].iter().enumerate() {
                 let y = -5.5 + k as f32 * 5.5;
@@ -2139,9 +2084,6 @@ mod tests {
     fn display_only_changes_dont_restart_audio() {
         let a = Settings::default();
         let mut b = a.clone();
-        b.perf_osd_style = 2;
-        b.perf_osd_bg = 0.3;
-        b.perf_smoothing = 2;
         b.volume = 0.2;
         assert!(!needs_restart(&a, &b));
         b.min_latency = 9.0;

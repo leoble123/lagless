@@ -286,6 +286,10 @@ pub fn run(o: Options, sh: Arc<Shared>) -> Result<()> {
     sh.sync.store(o.sync, Relaxed);
     crate::boost::process();
     crate::boost::thread();
+    let _wifi = crate::boost::wifi_streaming_mode();
+    if let Some((_, n)) = &_wifi {
+        sh.event(format!("Wi-Fi background scans paused on {n} adapter{} while streaming", if *n == 1 { "" } else { "s" }));
+    }
     // Speed up the Windows audio engine *before* capture opens, so loopback starts in small chunks.
     let _engine = if o.source == Source::Loopback && o.engine_boost {
         crate::boost::low_latency_engine(o.device.clone())
@@ -519,16 +523,6 @@ pub fn run(o: Options, sh: Arc<Shared>) -> Result<()> {
                     let _ = sock.send_to(&ping, a);
                 }
                 p.reselect(&sh);
-            }
-        }
-
-        // Game stats (perf.rs) for every device, as soon as the UI has a fresh set.
-        if let Some(json) = sh.take_outgoing_perf() {
-            let pkt = protocol::write_perf(&json);
-            for p in peers.values() {
-                if let Some(dst) = p.current {
-                    let _ = sock.send_to(&pkt, dst);
-                }
             }
         }
 

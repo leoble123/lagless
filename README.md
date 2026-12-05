@@ -91,30 +91,6 @@ Send `Authorization: Bearer <token>` with each request:
 
 Commands apply even while the window is minimized.
 
-## Game stats (FPS, frame times, GPU, CPU)
-
-The PC measures the game you're playing and shows it on the Mac (a second screen, so nothing
-covers the game) and, if you like, in a small click-through counter over the game.
-
-- **FPS, 1% and 0.1% lows, frame time**, plus a live frame-time graph with stutters marked.
-- **What's limiting you**: GPU-limited (lower graphics settings), CPU-limited (graphics settings
-  won't help), or capped (you're at your frame cap / V-Sync).
-- **Why it stuttered**: each hitch gets a likely cause, e.g. a background app using CPU, VRAM
-  full, or the GPU slowing down because it's too hot.
-- **NVIDIA GPU**: load, temperature, clock, power vs. limit, VRAM, and throttling.
-- **CPU** (total and busiest core) and **RAM**.
-
-Nothing touches the game: frame timing comes from Windows' own event tracing (the same data
-PresentMon uses) and GPU numbers from NVIDIA's driver, so there's nothing for anti-cheat to see.
-Windows only lets admins read frame timing; the first time, lagless shows **Allow the FPS
-counter** (one admin prompt, then sign out of Windows and back in once).
-
-Turn it on or off in Settings → Game stats on the PC (on the Mac, Settings → PC performance).
-**FPS readout** sets how calm the number is: Responsive, Balanced (default) or Smooth.
-Settings → On-screen display picks the style (full, one compact line, or just the FPS), size,
-corner, background and text opacity, and whether the FPS is color-coded, with a live preview. The on-screen display shows over games in windowed
-fullscreen (borderless), not exclusive fullscreen.
-
 ## Sound alerts (hear the room with your IEMs in)
 
 With IEMs in, you can miss the doorbell, someone knocking or a smoke alarm. Turn on **Sound alerts** on the Mac and lagless listens to the room through the Mac's mic. When it hears something that matters:
@@ -154,7 +130,9 @@ On by default:
 - **Windows audio-engine speed-up.** Windows mixes audio in 10 ms chunks, and loopback capture can't be faster than that. But the engine runs each speaker device at the smallest period any app requests through the low-latency API (`IAudioClient3`, Windows 10+). So lagless quietly plays silence at the minimum period, often 128 samples (2.7 ms) at 48 kHz, which makes the whole engine and the capture 3–4x more frequent. Details shows *Windows engine: 2.7 ms (sped up from 10.0)* when it works. Some third-party drivers don't allow it; nothing changes then.
 - **Two links at once.** With a cable and Wi-Fi both up, every packet goes over both, and the first copy to arrive wins. A hiccup on one link costs nothing.
 - **Frames that fit the capture.** Frame size is matched to Windows' chunk size, so no leftover partial frame waits for the next chunk.
-- **Scheduling.** On Windows: 1 ms timer resolution, high process priority, and the "Pro Audio" thread class for the audio threads. On the Mac: user-interactive priority for the network thread.
+- **Scheduling.** On Windows: 1 ms timer resolution, high process priority, and the "Pro Audio" thread class for the audio threads. On the Mac: the network thread runs as a real-time thread (the same class Core Audio uses for its own I/O).
+- **No background throttling.** Windows 11 slows down and coarsens the timers of apps whose window is hidden behind a fullscreen game; lagless opts out of that ("efficiency mode"). On the Mac it opts out of App Nap and timer coalescing for the same reason.
+- **Wi-Fi streaming mode** (Windows): while streaming, the PC's Wi-Fi adapter is put in media streaming mode and stops its background scans, which otherwise hop off-channel every minute or so and cause a periodic spike. Windows undoes it when lagless stops.
 - **Small Mac buffer.** A 32-sample device buffer (0.7 ms at 48 kHz).
 - **Smarter jitter buffer.** It waits about 300 ms at the start of a stream to measure how bursty arrivals are, instead of guessing and glitching once. After a hiccup it covers that hiccup for 20 s, then walks back down to the floor within seconds.
 

@@ -1,16 +1,157 @@
-//! OS-level latency tweaks: scheduler priority, timer resolution, and on Windows the
-//! low-latency audio engine trick.
+//! OS-level latency tweaks: scheduler priority, timer resolution, power throttling, Wi-Fi
+//! scanning, and on Windows the low-latency audio engine trick.
 
-/// Process-wide: on Windows, 1 ms timer resolution (default is 15.6 ms, which makes every
-/// short sleep/timeout coarse) and high priority class.
+/// Process-wide, once:
+/// * Windows: 1 ms timer resolution (default 15.6 ms makes every short sleep/timeout coarse),
+///   high priority class, and opt out of power throttling ("efficiency mode"). Windows 11
+///   throttles apps whose window is hidden or minimized, which is exactly lagless while a
+///   fullscreen game runs, and it also ignores their timer resolution unless told otherwise.
+/// * macOS: opt out of App Nap and timer coalescing (an app behind other windows otherwise
+///   gets its timers bunched up and its threads slowed).
 pub fn process() {
-    #[cfg(windows)]
-    unsafe {
-        use windows::Win32::Media::timeBeginPeriod;
-        use windows::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass, HIGH_PRIORITY_CLASS};
-        timeBeginPeriod(1);
-        let _ = SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        #[cfg(windows)]
+        unsafe {
+            use windows::Win32::Media::timeBeginPeriod;
+            use windows::Win32::System::Threading::*;
+            timeBeginPeriod(1);
+            let _ = SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+            let state = PROCESS_POWER_THROTTLING_STATE {
+                Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+                StateMask: 0, // = never throttle, always honor our timer resolution
+            };
+            let _ = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state as *const _ as _, std::mem::size_of_val(&state) as u32);
+        }
+        #[cfg(target_os = "macos")]
+        unsafe {
+            no_app_nap();
+        }
+    });
+}
+
+/// `[[NSProcessInfo processInfo] beginActivityWithOptions:reason:]`, kept for the life of the
+/// process. Latency-critical + user-initiated, but still lets the Mac idle-sleep.
+#[cfg(target_os = "macos")]
+unsafe fn no_app_nap() {
+    use std::ffi::{c_char, c_void};
+    type Id = *mut c_void;
+    #[link(name = "Foundation", kind = "framework")]
+    extern "C" {}
+    #[link(name = "objc")]
+    extern "C" {
+        fn objc_getClass(name: *const c_char) -> Id;
+        fn sel_registerName(name: *const c_char) -> Id;
+        fn objc_msgSend();
     }
+    let msg = objc_msgSend as *const ();
+    let send0: extern "C" fn(Id, Id) -> Id = std::mem::transmute(msg);
+    let send_str: extern "C" fn(Id, Id, *const c_char) -> Id = std::mem::transmute(msg);
+    let send_begin: extern "C" fn(Id, Id, u64, Id) -> Id = std::mem::transmute(msg);
+    let info = send0(objc_getClass(c"NSProcessInfo".as_ptr()), sel_registerName(c"processInfo".as_ptr()));
+    let reason = send_str(objc_getClass(c"NSString".as_ptr()), sel_registerName(c"stringWithUTF8String:".as_ptr()), c"Streaming audio".as_ptr());
+    if info.is_null() || reason.is_null() {
+        return;
+    }
+    // NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical
+    let token = send_begin(info, sel_registerName(c"beginActivityWithOptions:reason:".as_ptr()), 0x00EF_FFFF | 0xFF_0000_0000, reason);
+    if !token.is_null() {
+        send0(token, sel_registerName(c"retain".as_ptr())); // never released: lasts as long as we run
+    }
+}
+
+/// macOS: make the calling thread a real-time ("time constraint") thread, the class Core Audio
+/// uses for its own I/O threads. The receiver's network thread does very little work per packet
+/// but needs to run the moment one arrives; normal threads can wait behind everything else.
+/// Falls back to user-interactive QoS if the kernel says no. Elsewhere: same as `thread()`.
+pub fn realtime_thread() {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        #[repr(C)]
+        struct TimeConstraint {
+            period: u32,
+            computation: u32,
+            constraint: u32,
+            preemptible: u32,
+        }
+        extern "C" {
+            fn mach_thread_self() -> u32;
+            fn mach_timebase_info(info: *mut [u32; 2]) -> i32;
+            fn thread_policy_set(thread: u32, flavor: u32, info: *const TimeConstraint, count: u32) -> i32;
+            fn mach_port_deallocate(task: u32, name: u32) -> i32;
+            static mach_task_self_: u32;
+        }
+        const THREAD_TIME_CONSTRAINT_POLICY: u32 = 2;
+        let mut tb = [0u32; 2]; // numer, denom: abs ticks -> ns
+        if mach_timebase_info(&mut tb) == 0 && tb[0] > 0 {
+            let ticks = |us: f64| (us * 1000.0 * tb[1] as f64 / tb[0] as f64) as u32;
+            // Wakes about once per ms (packets), needs ~0.3 ms of CPU, must finish within 1 ms.
+            let policy = TimeConstraint { period: ticks(1000.0), computation: ticks(300.0), constraint: ticks(1000.0), preemptible: 1 };
+            let me = mach_thread_self();
+            let ok = thread_policy_set(me, THREAD_TIME_CONSTRAINT_POLICY, &policy, 4) == 0;
+            mach_port_deallocate(mach_task_self_, me);
+            if ok {
+                return;
+            }
+        }
+    }
+    thread();
+}
+
+/// Windows Wi-Fi: while alive, the adapter is in "media streaming mode" and doesn't do
+/// background scans. Those scans hop the radio off-channel every minute or so for tens of ms,
+/// the classic periodic lag spike on Wi-Fi (Moonlight/Steam Link do the same). Windows undoes
+/// both when the handle closes, so nothing sticks after lagless stops. No admin needed.
+pub struct WifiStreaming {
+    #[cfg(windows)]
+    handle: windows::Win32::Foundation::HANDLE,
+}
+
+#[cfg(windows)]
+impl Drop for WifiStreaming {
+    fn drop(&mut self) {
+        unsafe {
+            windows::Win32::NetworkManagement::WiFi::WlanCloseHandle(self.handle, None);
+        }
+    }
+}
+
+/// Returns how many Wi-Fi adapters were switched (None if there are none / no WLAN service).
+#[cfg(windows)]
+pub fn wifi_streaming_mode() -> Option<(WifiStreaming, usize)> {
+    use windows::Win32::Foundation::{BOOL, HANDLE};
+    use windows::Win32::NetworkManagement::WiFi::*;
+    unsafe {
+        let (mut ver, mut handle) = (0u32, HANDLE::default());
+        if WlanOpenHandle(2, None, &mut ver, &mut handle) != 0 {
+            return None;
+        }
+        let guard = WifiStreaming { handle };
+        let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
+        if WlanEnumInterfaces(handle, None, &mut list) != 0 || list.is_null() {
+            return None;
+        }
+        let n = (*list).dwNumberOfItems as usize;
+        let items = std::slice::from_raw_parts((*list).InterfaceInfo.as_ptr(), n);
+        let mut done = 0;
+        for i in items {
+            let (on, off) = (BOOL(1), BOOL(0));
+            let size = std::mem::size_of::<BOOL>() as u32;
+            let a = WlanSetInterface(handle, &i.InterfaceGuid, wlan_intf_opcode_media_streaming_mode, size, &on as *const _ as _, None);
+            let b = WlanSetInterface(handle, &i.InterfaceGuid, wlan_intf_opcode_background_scan_enabled, size, &off as *const _ as _, None);
+            if a == 0 || b == 0 {
+                done += 1;
+            }
+        }
+        WlanFreeMemory(list as _);
+        (done > 0).then_some((guard, done))
+    }
+}
+
+#[cfg(not(windows))]
+pub fn wifi_streaming_mode() -> Option<(WifiStreaming, usize)> {
+    None
 }
 
 /// For the current thread: Windows MMCSS "Pro Audio" class; macOS user-interactive QoS.
