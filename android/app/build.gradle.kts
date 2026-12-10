@@ -42,6 +42,9 @@ android {
         }
     }
 
+    // Inter, the same typeface as the desktop app.
+    sourceSets["main"].assets.srcDirs("../../assets/fonts")
+
     packaging {
         jniLibs { useLegacyPackaging = false }
     }

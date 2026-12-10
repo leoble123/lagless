@@ -17,6 +17,8 @@ pub mod playout;
 pub mod protocol;
 pub mod receiver;
 pub mod sender;
+#[cfg(target_os = "macos")]
+pub mod tray;
 pub mod update;
 pub mod voice;
 pub mod yamnet;

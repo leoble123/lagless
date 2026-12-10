@@ -27,13 +27,15 @@ That's all the setup. The PC finds the Mac by itself and starts streaming as soo
 
 ## The app
 
-The window is kept deliberately quiet: nothing moves while you're streaming.
+A light, quiet window: nothing moves while you're streaming.
 
-- **The big number** is the live end-to-end latency, refreshed once a second. Under it is one status line, and the dot is green under 25 ms, amber under 45 ms and red above.
+- **The big number** is the live end-to-end latency, refreshed once a second. The small dot above it is green while audio is playing.
 - **Volume:** a digital volume control that goes far below your speakers' lowest click. It fades smoothly from full down to about -60 dB and then silent. Click the speaker icon to mute. On the Mac it sets playback volume; on the PC it sets the level of the stream you send. It's remembered between launches.
 - **Mic:** one switch to send the Mac's mic to the PC (see below).
 - **Details** (collapsed by default): the link, format, round trip, buffer and dropout counts.
-- **Settings** (sliders icon): output device (DACs and IEM amps), latency floor, device buffer, capture source, quality and loss protection.
+- **Settings** (gear icon): Send or Receive, output device (DACs and IEM amps), latency floor, device buffer, capture source, quality and loss protection.
+
+**On the Mac, lagless lives in the menu bar.** Closing the window keeps the audio running; the menu bar icon shows the status and has Open, Mute and Quit. It also opens at login, straight into the menu bar, so the Mac is always ready for the PC (turn that off in Settings → Menu bar). Open at login needs lagless in Applications.
 
 ## Many devices at once
 

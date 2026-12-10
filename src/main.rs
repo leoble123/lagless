@@ -108,8 +108,10 @@ enum Cmd {
 }
 
 fn main() {
-    if std::env::args_os().len() <= 1 {
-        if let Err(e) = gui::run() {
+    // `--background`: started at login (macOS LaunchAgent); open straight into the menu bar.
+    let background = std::env::args_os().nth(1).is_some_and(|a| a == "--background");
+    if std::env::args_os().len() <= 1 || (background && std::env::args_os().len() == 2) {
+        if let Err(e) = gui::run(background) {
             eprintln!("error: {e}");
             std::process::exit(1);
         }

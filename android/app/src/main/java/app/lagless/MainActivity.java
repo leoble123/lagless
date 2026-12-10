@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.shapes.OvalShape;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -32,29 +34,33 @@ import java.io.StringWriter;
 import java.util.Locale;
 
 /**
- * lagless on Android: this phone receives the PC's audio. Plain Android views (no GPU
- * rendering of our own), dark and quiet in the style of iOS settings; the audio engine is the
- * same Rust code as on the desktop, called through Engine.
+ * lagless on Android: this phone receives the PC's audio. Plain Android views, in the same light,
+ * quiet look as the desktop app (off-white page, white cards with hairline edges, near-black
+ * text, one small status dot). The audio engine is the same Rust code, called through Engine.
  */
 public class MainActivity extends Activity {
-    // iOS dark palette
-    private static final int BG = Color.BLACK;
-    private static final int CARD = Color.rgb(28, 28, 30);
-    private static final int TEXT = Color.WHITE;
-    private static final int DIM = Color.rgb(142, 142, 147);
-    private static final int GREEN = Color.rgb(48, 209, 88);
-    private static final int AMBER = Color.rgb(255, 214, 10);
-    private static final int RED = Color.rgb(255, 69, 58);
-    private static final int BLUE = Color.rgb(10, 132, 255);
+    private static final int BG = Color.rgb(244, 244, 242);
+    private static final int CARD = Color.WHITE;
+    private static final int LINE = Color.rgb(230, 230, 227);
+    private static final int TRACK = Color.rgb(228, 228, 225);
+    private static final int TEXT = Color.rgb(26, 26, 26);
+    private static final int DIM = Color.rgb(118, 118, 122);
+    private static final int FAINT = Color.rgb(166, 166, 169);
+    private static final int INK = Color.rgb(26, 26, 26);
+    private static final int LIVE = Color.rgb(47, 158, 91);
+    private static final int WARN = Color.rgb(176, 116, 22);
+    private static final int BAD = Color.rgb(194, 65, 58);
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean libraryLoaded;
     private boolean started;
     private boolean polling;
     private String deviceName;
+    private Typeface regular, semi, light;
 
-    private TextView latency, unit, dot, statusLine, hintLine, errorText, volumePct, footer;
-    private LinearLayout errorCard;
+    private TextView stateLine, latency, unit, headline, fromLine, hintLine, errorText, volumePct, footer, detailsChevron;
+    private ShapeDrawable dot;
+    private LinearLayout errorCard, numRow, detailsBody;
     private TextView dLink, dFormat, dBuffer, dJitter, dDrops;
     private Button updateButton;
     private String updateUrl = "";
@@ -67,6 +73,11 @@ public class MainActivity extends Activity {
         Window w = getWindow();
         w.setStatusBarColor(BG);
         w.setNavigationBarColor(BG);
+        // Dark status/navigation bar icons on the light page.
+        w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        regular = font("Inter-Regular.ttf", Typeface.NORMAL);
+        semi = font("Inter-SemiBold.ttf", Typeface.BOLD);
+        light = font("InterDisplay-Light.ttf", Typeface.NORMAL);
         deviceName = deviceName();
         setContentView(buildUi());
         try {
@@ -74,6 +85,14 @@ public class MainActivity extends Activity {
             libraryLoaded = true;
         } catch (Throwable t) {
             showError("The audio engine couldn't load on this phone:\n" + t);
+        }
+    }
+
+    private Typeface font(String file, int fallbackStyle) {
+        try {
+            return Typeface.createFromAsset(getAssets(), file);
+        } catch (RuntimeException e) {
+            return Typeface.create("sans-serif", fallbackStyle);
         }
     }
 
@@ -138,58 +157,68 @@ public class MainActivity extends Activity {
     private void render(JSONObject s) {
         String phase = s.optString("phase");
         String peer = s.optString("peer");
+        String link = s.optString("link");
         double lat = s.optDouble("latency_ms", 0);
         String error = s.optString("error");
 
         if (!error.isEmpty()) showError(error);
 
-        if (phase.equals("playing") && lat > 0) {
+        boolean playing = phase.equals("playing") && lat > 0;
+        if (playing) {
             // Refresh the big number once a second so it doesn't flicker.
             long now = System.currentTimeMillis();
             if (now - lastLatencyUpdate > 1000) {
                 latency.setText(String.valueOf(Math.round(lat)));
                 lastLatencyUpdate = now;
             }
-            unit.setVisibility(View.VISIBLE);
-        } else {
-            latency.setText("–");
-            unit.setVisibility(View.GONE);
         }
+        numRow.setVisibility(playing ? View.VISIBLE : View.GONE);
+        headline.setVisibility(playing ? View.GONE : View.VISIBLE);
 
         int col;
-        String line;
+        String label;
+        String line = "";
         String hint = "";
         switch (phase) {
             case "playing":
-                col = lat < 25 ? GREEN : lat < 45 ? AMBER : RED;
-                line = "From " + peer + " · " + s.optString("link") + " · " + format(s);
+                col = LIVE;
+                label = "Live";
+                line = "From " + peer + "  ·  " + format(s);
+                headline.setText(peer);
                 break;
             case "idle":
                 col = DIM;
-                line = "Connected to " + peer + " — nothing playing";
+                label = "Connected";
+                headline.setText(peer);
+                line = "Connected. Nothing playing yet.";
                 break;
             case "error":
-                col = RED;
-                line = "Something went wrong";
+                col = BAD;
+                label = "Problem";
+                headline.setText("Something went wrong");
                 break;
             default:
-                col = DIM;
-                line = "Waiting for your PC…";
+                col = FAINT;
+                label = "Searching";
+                headline.setText("Waiting for your PC");
                 hint = "Open lagless on your PC. This phone shows up there as “" + deviceName + "”.";
         }
-        dot.setTextColor(col);
-        statusLine.setText(line);
+        boolean live = phase.equals("playing") || phase.equals("idle");
+        dot.getPaint().setColor(col);
+        dot.invalidateSelf();
+        stateLine.setText(live && !link.isEmpty() ? label + "  ·  " + link : label);
+        fromLine.setText(line);
+        fromLine.setVisibility(line.isEmpty() ? View.GONE : View.VISIBLE);
         hintLine.setText(hint);
         hintLine.setVisibility(hint.isEmpty() ? View.GONE : View.VISIBLE);
 
-        boolean live = phase.equals("playing") || phase.equals("idle");
-        dLink.setText(live ? s.optString("link") + (s.optString("link_name").isEmpty() ? "" : " · " + s.optString("link_name")) : "–");
+        dLink.setText(live ? link + (s.optString("link_name").isEmpty() ? "" : " · " + s.optString("link_name")) : "–");
         dFormat.setText(live ? format(s) + (s.optBoolean("lossless") ? " · lossless" : "") : "–");
         dBuffer.setText(s.optDouble("target_ms", 0) > 0 ? String.format(Locale.ROOT, "%.1f ms (target %.1f)", s.optDouble("buffer_ms"), s.optDouble("target_ms")) : "–");
         dJitter.setText(s.optDouble("jitter_ms", 0) > 0 ? String.format(Locale.ROOT, "%.1f ms", s.optDouble("jitter_ms")) : "–");
         dDrops.setText(s.optInt("fixed") + " repaired · " + s.optInt("lost") + " lost · " + s.optInt("underruns") + " rebuffers");
 
-        footer.setText("v" + s.optString("version"));
+        footer.setText("lagless " + s.optString("version"));
         String uv = s.optString("update_version");
         updateUrl = s.optString("update_url");
         updateButton.setVisibility(uv.isEmpty() ? View.GONE : View.VISIBLE);
@@ -201,8 +230,8 @@ public class MainActivity extends Activity {
         int rate = s.optInt("rate");
         String khz = rate % 1000 == 0 ? String.valueOf(rate / 1000) : String.format(Locale.ROOT, "%.1f", rate / 1000.0);
         switch (codec) {
-            case "pcm24": return "24-bit/" + khz + " kHz";
-            case "pcm16": return "16-bit/" + khz + " kHz";
+            case "pcm24": return "24-bit / " + khz + " kHz";
+            case "pcm16": return "16-bit / " + khz + " kHz";
             case "opus": return "Opus";
             default: return codec.isEmpty() ? "" : codec;
         }
@@ -221,53 +250,58 @@ public class MainActivity extends Activity {
         scroll.setFillViewport(true);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(20), dp(24), dp(20), dp(24));
+        col.setPadding(dp(20), dp(20), dp(20), dp(24));
         scroll.addView(col);
 
-        TextView title = text("lagless", 34, TEXT);
-        title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        TextView title = text("lagless", 19, TEXT, semi);
         col.addView(title);
-        TextView sub = text(deviceName, 15, DIM);
-        sub.setPadding(0, dp(2), 0, dp(18));
-        col.addView(sub);
+        space(col, 22);
 
-        // Status card: the big latency number and one line of status.
-        LinearLayout status = card();
-        status.setGravity(Gravity.CENTER_HORIZONTAL);
-        LinearLayout numRow = new LinearLayout(this);
+        // Status: state line with a dot, then the big number (or a headline), then who/what.
+        stateLine = text("Starting…", 13, DIM, regular);
+        dot = new ShapeDrawable(new OvalShape());
+        dot.setIntrinsicWidth(dp(7));
+        dot.setIntrinsicHeight(dp(7));
+        dot.getPaint().setColor(FAINT);
+        stateLine.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null);
+        stateLine.setCompoundDrawablePadding(dp(8));
+        col.addView(stateLine);
+
+        numRow = new LinearLayout(this);
         numRow.setGravity(Gravity.BOTTOM);
-        latency = text("–", 72, TEXT);
-        latency.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        unit = text(" ms", 22, DIM);
-        unit.setPadding(0, 0, 0, dp(14));
+        latency = text("–", 64, TEXT, light);
+        latency.setIncludeFontPadding(false);
+        unit = text(" ms", 18, DIM, regular);
+        unit.setPadding(0, 0, 0, dp(9));
         numRow.addView(latency);
         numRow.addView(unit);
-        status.addView(numRow);
-        LinearLayout lineRow = new LinearLayout(this);
-        lineRow.setGravity(Gravity.CENTER);
-        dot = text("● ", 12, DIM);
-        statusLine = text("Starting…", 14, DIM);
-        lineRow.addView(dot);
-        lineRow.addView(statusLine);
-        status.addView(lineRow);
-        hintLine = text("", 13, DIM);
-        hintLine.setGravity(Gravity.CENTER);
-        hintLine.setPadding(0, dp(10), 0, 0);
-        status.addView(hintLine);
-        col.addView(status);
+        numRow.setPadding(0, dp(6), 0, dp(2));
+        numRow.setVisibility(View.GONE);
+        col.addView(numRow);
 
-        // Volume card.
-        col.addView(section("VOLUME"));
+        headline = text("Waiting for your PC", 25, TEXT, semi);
+        headline.setPadding(0, dp(12), 0, dp(2));
+        col.addView(headline);
+        fromLine = text("", 14, DIM, regular);
+        fromLine.setPadding(0, dp(4), 0, 0);
+        col.addView(fromLine);
+        hintLine = text("", 14, DIM, regular);
+        hintLine.setPadding(0, dp(6), 0, 0);
+        col.addView(hintLine);
+        space(col, 24);
+
+        // Volume.
         LinearLayout vcard = card();
+        vcard.setPadding(dp(10), dp(10), dp(16), dp(10));
         LinearLayout vrow = new LinearLayout(this);
         vrow.setGravity(Gravity.CENTER_VERTICAL);
         volume = new SeekBar(this);
         volume.setMax(1000);
         volume.setProgress(Math.round(prefs().getFloat("volume", 1f) * 1000));
-        volume.setProgressTintList(ColorStateList.valueOf(GREEN));
-        volume.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
-        volume.setProgressBackgroundTintList(ColorStateList.valueOf(Color.rgb(58, 58, 60)));
-        volumePct = text("", 14, DIM);
+        volume.setProgressTintList(ColorStateList.valueOf(INK));
+        volume.setThumbTintList(ColorStateList.valueOf(INK));
+        volume.setProgressBackgroundTintList(ColorStateList.valueOf(TRACK));
+        volumePct = text("", 14, DIM, regular);
         volumePct.setMinWidth(dp(44));
         volumePct.setGravity(Gravity.END);
         vrow.addView(volume, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
@@ -285,40 +319,62 @@ public class MainActivity extends Activity {
                 prefs().edit().putFloat("volume", b.getProgress() / 1000f).apply();
             }
         });
+        space(col, 14);
 
-        // Details card.
-        col.addView(section("DETAILS"));
+        // Details, folded away until asked for.
         LinearLayout dcard = card();
-        dLink = row(dcard, "Link");
-        dFormat = row(dcard, "Format");
-        dBuffer = row(dcard, "Buffer");
-        dJitter = row(dcard, "Arrival jitter");
-        dDrops = row(dcard, "Dropouts");
+        dcard.setPadding(0, 0, 0, 0);
+        LinearLayout dhead = new LinearLayout(this);
+        dhead.setGravity(Gravity.CENTER_VERTICAL);
+        dhead.setPadding(dp(16), dp(14), dp(16), dp(14));
+        dhead.addView(text("Details", 15, TEXT, regular), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        detailsChevron = text("›", 20, FAINT, regular);
+        dhead.addView(detailsChevron);
+        dcard.addView(dhead);
+        detailsBody = new LinearLayout(this);
+        detailsBody.setOrientation(LinearLayout.VERTICAL);
+        detailsBody.setPadding(dp(16), 0, dp(16), dp(10));
+        detailsBody.setVisibility(View.GONE);
+        dLink = row(detailsBody, "Link");
+        dFormat = row(detailsBody, "Format");
+        dBuffer = row(detailsBody, "Buffer");
+        dJitter = row(detailsBody, "Arrival jitter");
+        dDrops = row(detailsBody, "Dropouts");
+        dcard.addView(detailsBody);
+        dhead.setOnClickListener(v -> {
+            boolean open = detailsBody.getVisibility() != View.VISIBLE;
+            detailsBody.setVisibility(open ? View.VISIBLE : View.GONE);
+            detailsChevron.animate().rotation(open ? 90 : 0).setDuration(160).start();
+        });
         col.addView(dcard);
 
         // Errors (hidden until there is one).
         errorCard = card();
         errorCard.setVisibility(View.GONE);
-        ((GradientDrawable) errorCard.getBackground()).setColor(Color.rgb(58, 24, 24));
-        errorText = text("", 13, Color.rgb(255, 180, 175));
+        errorText = text("", 13, BAD, regular);
         errorText.setTextIsSelectable(true);
         errorCard.addView(errorText);
         LinearLayout.LayoutParams ep = (LinearLayout.LayoutParams) errorCard.getLayoutParams();
-        ep.topMargin = dp(16);
+        ep.topMargin = dp(14);
         col.addView(errorCard);
 
         // Footer: version and update.
         LinearLayout foot = new LinearLayout(this);
         foot.setGravity(Gravity.CENTER_VERTICAL);
-        foot.setPadding(dp(4), dp(18), dp(4), 0);
-        footer = text("", 13, DIM);
+        foot.setPadding(dp(4), dp(20), 0, 0);
+        footer = text("", 12, FAINT, regular);
         foot.addView(footer, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         updateButton = new Button(this);
         updateButton.setAllCaps(false);
         updateButton.setTextColor(Color.WHITE);
+        updateButton.setTypeface(semi);
+        updateButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        updateButton.setStateListAnimator(null);
+        updateButton.setMinHeight(dp(34));
+        updateButton.setMinimumHeight(dp(34));
         GradientDrawable ub = new GradientDrawable();
-        ub.setColor(BLUE);
-        ub.setCornerRadius(dp(18));
+        ub.setColor(INK);
+        ub.setCornerRadius(dp(17));
         updateButton.setBackground(ub);
         updateButton.setPadding(dp(16), 0, dp(16), 0);
         updateButton.setVisibility(View.GONE);
@@ -334,29 +390,32 @@ public class MainActivity extends Activity {
         volumePct.setText(Math.round(p / 10f) + "%");
     }
 
+    private void space(LinearLayout parent, int dpHeight) {
+        View v = new View(this);
+        parent.addView(v, new LinearLayout.LayoutParams(1, dp(dpHeight)));
+    }
+
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(18), dp(16), dp(18), dp(16));
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(CARD);
-        bg.setCornerRadius(dp(16));
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(Math.max(1, dp(1)), LINE);
         c.setBackground(bg);
         c.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         return c;
     }
 
-    private TextView section(String s) {
-        TextView t = text(s, 13, DIM);
-        t.setPadding(dp(16), dp(22), 0, dp(8));
-        return t;
-    }
-
     private TextView row(LinearLayout parent, String key) {
+        View sep = new View(this);
+        sep.setBackgroundColor(LINE);
+        parent.addView(sep, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.7f))));
         LinearLayout r = new LinearLayout(this);
-        r.setPadding(0, dp(6), 0, dp(6));
-        TextView k = text(key, 15, DIM);
-        TextView v = text("–", 15, TEXT);
+        r.setPadding(0, dp(11), 0, dp(11));
+        TextView k = text(key, 14, DIM, regular);
+        TextView v = text("–", 14, TEXT, regular);
         v.setGravity(Gravity.END);
         r.addView(k, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         r.addView(v, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2));
@@ -364,11 +423,12 @@ public class MainActivity extends Activity {
         return v;
     }
 
-    private TextView text(String s, float sp, int color) {
+    private TextView text(String s, float sp, int color, Typeface face) {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
+        t.setTypeface(face);
         return t;
     }
 
