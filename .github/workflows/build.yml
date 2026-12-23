@@ -17,7 +17,7 @@ env:
 
 jobs:
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel # builds a universal app; arm64 runners are often out of capacity
     steps:
       - uses: actions/checkout@v5
       - run: cargo test --release
