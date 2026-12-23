@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         applicationId = "app.lagless"
-        minSdk = 26 // AAudio, startForegroundService
+        minSdk = 33 // Android 13+, which the Sheen views need
         targetSdk = 34
         versionCode = parts[0] * 10000 + parts[1] * 100 + parts[2]
         versionName = cargoVersion
@@ -53,4 +53,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    implementation("dev.sheen:sheen-views:0.4.0")
 }

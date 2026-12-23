@@ -1,0 +1,78 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.sheen",
+    "module": "sheen-views",
+    "version": "0.4.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.11.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "sheen-views-0.4.0.aar",
+          "url": "sheen-views-0.4.0.aar",
+          "size": 19287,
+          "sha512": "34c1ac492cfcc2743740a095443e783c37964f0f705053019b95a5c35b045508816e956dfa36b015964116fa518c9fa0ea0b46a7ffeea542a9be715e310f4779",
+          "sha256": "973493f947e309dec10e0536e2fd9ed12edb6ebfc78f38fdebcab0cfaa228d7b",
+          "sha1": "82e0dffec084988a6c464a1fa33107ea405f0566",
+          "md5": "1c46d8e62549abe75e7347e74f29d43a"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "sheen-views-0.4.0.aar",
+          "url": "sheen-views-0.4.0.aar",
+          "size": 19287,
+          "sha512": "34c1ac492cfcc2743740a095443e783c37964f0f705053019b95a5c35b045508816e956dfa36b015964116fa518c9fa0ea0b46a7ffeea542a9be715e310f4779",
+          "sha256": "973493f947e309dec10e0536e2fd9ed12edb6ebfc78f38fdebcab0cfaa228d7b",
+          "sha1": "82e0dffec084988a6c464a1fa33107ea405f0566",
+          "md5": "1c46d8e62549abe75e7347e74f29d43a"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "sheen-views-0.4.0-sources.jar",
+          "url": "sheen-views-0.4.0-sources.jar",
+          "size": 10474,
+          "sha512": "777971414188afefa0fcf691d600a805aad409116c7e1f7526f11cf038448d8bfa1a54fd14fe51de2568e1e20027d09462ffce21a7a702cf6c0415afbd5ea016",
+          "sha256": "05a62b048ecba861ec501bb7fbd771b3290085503cfa5c0aff1e98daa7949949",
+          "sha1": "f6e881e1749e35ce02e3a6b1213a7a01da76347b",
+          "md5": "61b0d187262ce00bb49052a1463deefa"
+        }
+      ]
+    }
+  ]
+}

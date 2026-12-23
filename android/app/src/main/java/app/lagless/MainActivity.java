@@ -5,7 +5,6 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.content.res.ColorStateList;
 import android.graphics.drawable.ShapeDrawable;
 import android.graphics.drawable.shapes.OvalShape;
 import android.graphics.Color;
@@ -23,11 +22,14 @@ import android.view.View;
 import android.view.Window;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
 import org.json.JSONObject;
+
+import dev.sheen.view.BounceScrollView;
+import dev.sheen.view.Feel;
+import dev.sheen.view.SheenSlider;
+import dev.sheen.view.SmoothCard;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -55,6 +57,7 @@ public class MainActivity extends Activity {
     private boolean libraryLoaded;
     private boolean started;
     private boolean polling;
+    private boolean detailsOpen;
     private String deviceName;
     private Typeface regular, semi, light;
 
@@ -64,7 +67,7 @@ public class MainActivity extends Activity {
     private TextView dLink, dFormat, dBuffer, dJitter, dDrops;
     private Button updateButton;
     private String updateUrl = "";
-    private SeekBar volume;
+    private SheenSlider volume;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -245,7 +248,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ layout
 
     private View buildUi() {
-        ScrollView scroll = new ScrollView(this);
+        BounceScrollView scroll = new BounceScrollView(this);
         scroll.setBackgroundColor(BG);
         scroll.setFillViewport(true);
         LinearLayout col = new LinearLayout(this);
@@ -295,12 +298,10 @@ public class MainActivity extends Activity {
         vcard.setPadding(dp(10), dp(10), dp(16), dp(10));
         LinearLayout vrow = new LinearLayout(this);
         vrow.setGravity(Gravity.CENTER_VERTICAL);
-        volume = new SeekBar(this);
-        volume.setMax(1000);
-        volume.setProgress(Math.round(prefs().getFloat("volume", 1f) * 1000));
-        volume.setProgressTintList(ColorStateList.valueOf(INK));
-        volume.setThumbTintList(ColorStateList.valueOf(INK));
-        volume.setProgressBackgroundTintList(ColorStateList.valueOf(TRACK));
+        volume = new SheenSlider(this);
+        volume.setColours(INK, TRACK, Color.WHITE);
+        volume.setValue(prefs().getFloat("volume", 1f));
+        volume.setContentDescription("Volume");
         volumePct = text("", 14, DIM, regular);
         volumePct.setMinWidth(dp(44));
         volumePct.setGravity(Gravity.END);
@@ -308,15 +309,14 @@ public class MainActivity extends Activity {
         vrow.addView(volumePct);
         vcard.addView(vrow);
         col.addView(vcard);
-        setPct(volume.getProgress());
-        volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar b, int p, boolean user) {
-                setPct(p);
-                if (libraryLoaded) Engine.setVolume(p / 1000f);
+        setPct(volume.getValue());
+        volume.setOnChange(new SheenSlider.OnChange() {
+            @Override public void onChange(float v, boolean user) {
+                setPct(v);
+                if (libraryLoaded) Engine.setVolume(v);
             }
-            @Override public void onStartTrackingTouch(SeekBar b) {}
-            @Override public void onStopTrackingTouch(SeekBar b) {
-                prefs().edit().putFloat("volume", b.getProgress() / 1000f).apply();
+            @Override public void onRelease(float v) {
+                prefs().edit().putFloat("volume", v).apply();
             }
         });
         space(col, 14);
@@ -342,10 +342,11 @@ public class MainActivity extends Activity {
         dDrops = row(detailsBody, "Dropouts");
         dcard.addView(detailsBody);
         dhead.setOnClickListener(v -> {
-            boolean open = detailsBody.getVisibility() != View.VISIBLE;
-            detailsBody.setVisibility(open ? View.VISIBLE : View.GONE);
+            boolean open = detailsOpen = !detailsOpen;
+            Feel.expand(detailsBody, open);
             detailsChevron.animate().rotation(open ? 90 : 0).setDuration(160).start();
         });
+        Feel.squish(dhead, 0.02f);
         col.addView(dcard);
 
         // Errors (hidden until there is one).
@@ -381,13 +382,14 @@ public class MainActivity extends Activity {
         updateButton.setOnClickListener(v -> {
             if (!updateUrl.isEmpty()) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(updateUrl)));
         });
+        Feel.squish(updateButton);
         foot.addView(updateButton);
         col.addView(foot);
         return scroll;
     }
 
-    private void setPct(int p) {
-        volumePct.setText(Math.round(p / 10f) + "%");
+    private void setPct(float v) {
+        volumePct.setText(Math.round(v * 100) + "%");
     }
 
     private void space(LinearLayout parent, int dpHeight) {
@@ -399,11 +401,7 @@ public class MainActivity extends Activity {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(dp(16), dp(14), dp(16), dp(14));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(CARD);
-        bg.setCornerRadius(dp(12));
-        bg.setStroke(Math.max(1, dp(1)), LINE);
-        c.setBackground(bg);
+        c.setBackground(new SmoothCard(CARD, dp(16), LINE, Math.max(1, dp(1))));
         c.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         return c;
     }

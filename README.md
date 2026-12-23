@@ -50,7 +50,7 @@ The PC streams to **every** lagless receiver it finds: Macs, phones and other PC
 
 Install `lagless-android.apk` from the release: open it on the phone and allow installing from your browser or files app when Android asks. Open lagless and it shows up on the PC like any other receiver.
 
-The Android app uses Android's own UI components, so the screen never depends on the phone's graphics driver. The audio engine underneath is the same Rust code as on the desktop.
+The Android app uses Android's own UI components, so the screen never depends on the phone's graphics driver. The audio engine underneath is the same Rust code as on the desktop. The controls come from [Sheen](android/sheen) (`dev.sheen:sheen-views`, kept in the repo): a volume slider you can drag from anywhere, smooth-cornered cards, rubber-band scrolling and springy presses. It needs Android 13 or newer.
 
 - **Phone Wi-Fi:** it turns off Wi-Fi power saving while it runs (Android's low-latency Wi-Fi mode). Power saving is the usual cause of choppy audio on phones.
 - **Screen off:** it keeps playing with the screen off or another app open; a "Playing audio from your computer" notification shows while it does.
