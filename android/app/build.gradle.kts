@@ -56,5 +56,5 @@ android {
 }
 
 dependencies {
-    implementation("dev.sheen:sheen-views:0.4.0")
+    implementation("dev.sheen:sheen-views:0.4.1")
 }
